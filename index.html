@@ -4,11 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#002D62">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-title" content="FFA Visits">
     <meta name="format-detection" content="telephone=no">
     <title>Royal FFA/Jr. FFA-S.A.E.P. Visitation Record</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <style>
         :root {
             --national-blue: #002D62;
@@ -799,9 +797,145 @@
             return true;
         }
 
+        function isAppleMobile() {
+            return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+                (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);   // iPads report as Mac
+        }
+
+        // Android, laptops and other tablets: print exactly as before.
+        // iPhone/iPad: Safari's print button silently does nothing when the page is opened from a
+        // Home Screen icon (and newer iOS versions open Home Screen sites that way by default), so
+        // on Apple phones and tablets this builds a signed PDF and opens the share menu instead.
         function saveAndPrint() {
             if (!saveRecord('finalized', true)) return;
-            window.print();
+
+            if (!isAppleMobile()) {
+                window.print();
+                return;
+            }
+
+            const id = document.getElementById('recordId').value;
+            const r = getSavedRecords().find(x => x.id === id);
+
+            if (!r || !window.jspdf || !window.jspdf.jsPDF) {
+                window.print();
+                return;
+            }
+
+            let blob;
+            try { blob = buildRecordPdf(r); }
+            catch (e) { alert('Could not build the PDF: ' + (e.message || 'unknown error')); return; }
+
+            const name = (r.studentName || 'student').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '');
+            const filename = `Royal-FFA-Visit-${name}-${r.visitDate || localDateISO()}.pdf`;
+            const file = new File([blob], filename, { type: 'application/pdf' });
+
+            if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                navigator.share({
+                    files: [file],
+                    title: `Royal FFA SAE Visitation Record - ${r.studentName || 'Student'} (${r.visitDate})`
+                }).catch(err => {
+                    if (err && err.name === 'AbortError') return;   // they closed the share menu
+                    openPdf(blob);
+                });
+                return;
+            }
+            openPdf(blob);
+        }
+
+        // Fallback: show the PDF in Safari's viewer, where the share button can send it
+        function openPdf(blob) {
+            const url = URL.createObjectURL(blob);
+            window.location.href = url;
+            setTimeout(() => URL.revokeObjectURL(url), 120000);
+        }
+
+        // Built all at once (no waiting) because iPhone only opens the share menu
+        // when it's called immediately after the button tap.
+        function buildRecordPdf(r) {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF({ unit: 'pt', format: 'letter' });
+            const pageW = doc.internal.pageSize.getWidth();
+            const pageH = doc.internal.pageSize.getHeight();
+            const m = 48, w = pageW - m * 2;
+            let y = m;
+            const ensure = h => { if (y + h > pageH - m) { doc.addPage(); y = m; } };
+
+            doc.setFillColor(0, 45, 98); doc.rect(m, y, w, 40, 'F');
+            doc.setFillColor(234, 161, 19); doc.rect(m, y + 40, w, 4, 'F');
+            doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(13);
+            doc.text('ROYAL FFA/JR. FFA-S.A.E.P. VISITATION RECORD', pageW / 2, y + 25, { align: 'center' });
+            y += 64;
+            doc.setTextColor(30, 41, 59);
+
+            const field = (label, value, x) => {
+                doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.text(label, x, y);
+                doc.setFont('helvetica', 'normal');
+                doc.text(doc.splitTextToSize(value || '—', w / 2 - doc.getTextWidth(label) - 10)[0], x + doc.getTextWidth(label) + 6, y);
+            };
+            field('Date:', r.visitDate, m); field('Time:', r.visitTime, m + w / 2); y += 18;
+            field('Student:', r.studentName, m); field('Student Email:', r.studentEmail, m + w / 2); y += 18;
+            field('Teacher:', r.teacherName, m); field('Teacher Email:', r.teacherEmail, m + w / 2); y += 18;
+
+            const section = t => {
+                ensure(40); y += 10;
+                doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(0, 45, 98);
+                doc.text(t, m, y);
+                doc.setDrawColor(234, 161, 19); doc.setLineWidth(1.5); doc.line(m, y + 4, m + w, y + 4);
+                doc.setTextColor(30, 41, 59); y += 20;
+            };
+            const para = t => {
+                doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
+                doc.splitTextToSize(t, w).forEach(line => { ensure(14); doc.text(line, m, y); y += 14; });
+            };
+            const check = (on, t) => {
+                ensure(16);
+                doc.setDrawColor(100, 116, 139); doc.setLineWidth(0.8); doc.rect(m, y - 9, 10, 10);
+                if (on) {
+                    doc.setDrawColor(0, 45, 98); doc.setLineWidth(1.6);
+                    doc.line(m + 2, y - 4, m + 4.5, y - 1); doc.line(m + 4.5, y - 1, m + 9, y - 8);
+                }
+                doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
+                doc.splitTextToSize(t, w - 18).forEach((line, i) => { if (i) ensure(14); doc.text(line, m + 18, y); y += 14; });
+                y += 2;
+            };
+
+            section('Project(s) Checked');
+            ['Market Steer', 'Breeding Heifer', 'Market Goat', 'Market Swine', 'Market Broilers']
+                .forEach(p => check((r.projects || []).includes(p), p));
+            check(!!r.projectOther, 'Other: ' + (r.projectOther || ''));
+
+            const rec = r.recommendations || {};
+            section('Recommendations');
+            check(!!(rec.deworm && rec.deworm.checked), 'De-worm w/ ' + ((rec.deworm && rec.deworm.text) || ''));
+            check(!!rec.exhibition, 'Practice exhibition skills');
+            check(!!rec.clean, 'Clean pen/feeder/waterer');
+            check(!!rec.bedding, 'Add bedding/sand/shavings to pen');
+            check(!!(rec.feeding && rec.feeding.checked), 'Change feeding regimen to: ' + ((rec.feeding && rec.feeding.text) || ''));
+            if (rec.extra) para('Additional Recommendations: ' + rec.extra);
+
+            section('Other Comments');
+            para(r.otherComments || 'None');
+
+            const boxW = (w - 20) / 2, boxH = 70;
+            ensure(boxH + 70);
+            section('Signatures');
+            const sig = (label, data, date, x) => {
+                doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.text(label, x, y);
+                doc.setDrawColor(148, 163, 184); doc.setLineWidth(0.8); doc.rect(x, y + 6, boxW, boxH);
+                if (data) {
+                    try { doc.addImage(data, 'PNG', x + 2, y + 8, boxW - 4, boxH - 4); } catch (e) {}
+                } else {
+                    doc.setFont('helvetica', 'italic'); doc.setTextColor(180, 83, 9);
+                    doc.text('Not signed', x + boxW / 2, y + 6 + boxH / 2 + 3, { align: 'center' });
+                    doc.setTextColor(30, 41, 59);
+                }
+                doc.setFont('helvetica', 'normal'); doc.text('Date: ' + (date || '—'), x, y + boxH + 22);
+            };
+            sig('Teacher Signature', r.teacherSigData, r.teacherSigDate, m);
+            sig('Student Signature', r.studentSigData, r.studentSigDate, m + boxW + 20);
+
+            return doc.output('blob');
         }
 
         function saveAndEmail() {
