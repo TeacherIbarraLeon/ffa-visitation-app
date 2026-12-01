@@ -286,6 +286,12 @@
             color: var(--national-blue);
         }
 
+        .teacher-note {
+            font-size: 0.8rem;
+            color: #64748B;
+            margin: -5px 0 15px;
+        }
+
         .history-section {
             margin-top: 40px;
             background: white;
@@ -372,7 +378,7 @@
             form { box-shadow: none; padding: 0; }
             .header { background: white !important; color: black !important; border-bottom: 2px solid black; }
             .header h1 { color: black; }
-            .btn-group, .history-section, .btn-clear, .edit-banner { display: none !important; }
+            .btn-group, .history-section, .btn-clear, .edit-banner, .teacher-note { display: none !important; }
             input, textarea { border: none !important; border-bottom: 1px solid #000 !important; border-radius: 0; }
             .checkbox-item { border: none; padding: 0; }
             canvas { border: 1px solid #000; }
@@ -461,6 +467,7 @@
                 <input type="email" id="teacherEmail" placeholder="teacher@school.edu" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false">
             </div>
         </div>
+        <p class="teacher-note">Teacher name and email are remembered on this device and filled in for each new visit.</p>
 
         <div class="section-title">Project(s) Checked</div>
         <div class="checkbox-group">
@@ -571,6 +578,32 @@
 
     <script>
         const STORAGE_KEY = 'ffa_visitation_records';
+        const TEACHER_KEY = 'ffa_teacher_defaults';
+
+        /* ---------- remembered teacher name/email ---------- */
+
+        function getTeacherDefaults() {
+            try { return JSON.parse(localStorage.getItem(TEACHER_KEY) || '{}'); }
+            catch (e) { return {}; }
+        }
+
+        function applyTeacherDefaults() {
+            const t = getTeacherDefaults();
+            document.getElementById('teacherName').value = t.name || '';
+            document.getElementById('teacherEmail').value = t.email || '';
+        }
+
+        // Remembers whatever is typed in the teacher fields on a new visit.
+        // (Editing an older saved record doesn't change the remembered setting.)
+        function rememberTeacher() {
+            if (document.getElementById('recordId').value) return;
+            try {
+                localStorage.setItem(TEACHER_KEY, JSON.stringify({
+                    name: document.getElementById('teacherName').value.trim(),
+                    email: document.getElementById('teacherEmail').value.trim()
+                }));
+            } catch (e) { /* storage blocked — the form still works, it just won't remember */ }
+        }
         const sigState = {};   // per canvas: { hasSig, cssW, cssH }
 
         /* ---------- signature pads ---------- */
@@ -723,6 +756,9 @@
             document.getElementById('visitTime').value = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
         }
         setDefaultDates();
+        applyTeacherDefaults();
+        document.getElementById('teacherName').addEventListener('input', rememberTeacher);
+        document.getElementById('teacherEmail').addEventListener('input', rememberTeacher);
 
         /* ---------- storage ---------- */
 
@@ -1035,6 +1071,7 @@
             clearSignature('teacherSigCanvas');
             clearSignature('studentSigCanvas');
             setDefaultDates();
+            applyTeacherDefaults();
             document.getElementById('editBanner').style.display = 'none';
         }
 
